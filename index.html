@@ -655,4 +655,892 @@
     };
   });
 
-  const pagodas = Array.from({length: 16}, function(_, i
+  const pagodas = Array.from({length: 16}, function(_, i){
+    return {
+      side: i % 2 === 0 ? -1 : 1,
+      z: 140 + i * 82,
+      floors: 2 + (i % 3 === 0 ? 1 : 0),
+      wMul: 0.85 + Math.random() * 0.3,
+      lan: Math.random() < 0.92,
+      ph: Math.random() * 6.28
+    };
+  });
+
+  const goldenRain = Array.from({length: 65}, function(){
+    return {
+      x: Math.random(),
+      y: Math.random() * -1.2,
+      len: 0.14 + Math.random() * 0.24,
+      sp: 0.18 + Math.random() * 0.26,
+      a: 0.35 + Math.random() * 0.55,
+      ph: Math.random() * 6.28
+    };
+  });
+
+  const fireworks = [];
+  const koiTrail = [];
+  const shootingStars = [];
+  const sparks = [];
+
+  /* ========== 倒數 3-2-1 粒子（附備援點陣，防止隱私模式攔截 getImageData） ========== */
+  function sampleSeg(arr, x1, y1, x2, y2, n){
+    for(let i = 0; i <= n; i++){
+      const t = i / n;
+      arr.push({x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t});
+    }
+  }
+  function getFallbackDigit(d){
+    const pts = [];
+    if(d === 3){
+      sampleSeg(pts, -35, -62, 32, -62, 16);
+      sampleSeg(pts, 32, -62, 36, -6, 14);
+      sampleSeg(pts, -22, -4, 34, -4, 14);
+      sampleSeg(pts, 34, -4, 38, 60, 16);
+      sampleSeg(pts, -38, 62, 34, 62, 16);
+    } else if(d === 2){
+      sampleSeg(pts, -35, -58, 32, -58, 16);
+      sampleSeg(pts, 32, -58, 34, -8, 14);
+      sampleSeg(pts, 34, -8, -36, 62, 22);
+      sampleSeg(pts, -36, 62, 38, 62, 16);
+    } else {
+      sampleSeg(pts, -18, -36, 8, -62, 10);
+      sampleSeg(pts, 8, -62, 8, 62, 26);
+      sampleSeg(pts, -24, 62, 34, 62, 14);
+    }
+    return pts;
+  }
+  function getDigitPoints(d){
+    try{
+      const off = document.createElement("canvas");
+      off.width = 160; off.height = 200;
+      const o = off.getContext("2d");
+      o.fillStyle = "#fff";
+      o.font = "900 148px sans-serif";
+      o.textAlign = "center";
+      o.textBaseline = "middle";
+      o.fillText(String(d), 80, 102);
+      const dt = o.getImageData(0, 0, 160, 200).data;
+      const pts = [];
+      for(let y = 0; y < 200; y += 5){
+        for(let x = 0; x < 160; x += 5){
+          if(dt[(y * 160 + x) * 4 + 3] > 128){
+            pts.push({x: (x - 80) * 1.12, y: (y - 100) * 1.12});
+          }
+        }
+      }
+      return pts.length > 20 ? pts : getFallbackDigit(d);
+    }catch(_){
+      return getFallbackDigit(d);
+    }
+  }
+
+  const digitPoints = {3: getDigitPoints(3), 2: getDigitPoints(2), 1: getDigitPoints(1)};
+  const cParticles = Array.from({length: 280}, function(_, i){
+    return {
+      x: (Math.random() - 0.5) * W * 0.7,
+      y: (Math.random() - 0.5) * H * 0.5,
+      tx: 0, ty: 0,
+      sz: Math.random() * 2.5 + 1.5,
+      gl: GLOW_LIST[i % GLOW_LIST.length],
+      ph: Math.random() * 6.28
+    };
+  });
+
+  function setDigit(d, scatter){
+    const pts = digitPoints[d];
+    if(!pts || !pts.length) return;
+    for(let i = 0; i < cParticles.length; i++){
+      const p = cParticles[i];
+      const t = pts[i % pts.length];
+      p.tx = t.x + (Math.random() - 0.5) * 3.5;
+      p.ty = t.y + (Math.random() - 0.5) * 3.5;
+      if(scatter){
+        const a = Math.random() * Math.PI * 2;
+        const kick = 40 + Math.random() * 85;
+        p.x += Math.cos(a) * kick;
+        p.y += Math.sin(a) * kick;
+      }
+    }
+  }
+  setDigit(3, false);
+
+  /* ========== 主畫面 3D 心形 + 浮動語句 ========== */
+  const heartStrands = Array.from({length: 84}, function(_, i){
+    return {
+      t: (i / 84) * Math.PI * 2,
+      ph: Math.random() * Math.PI * 2,
+      sp: 0.015 + Math.random() * 0.012,
+      sil: i % 2 === 0,
+      amp: 0.06 + Math.random() * 0.055
+    };
+  });
+
+  const heartDust = Array.from({length: 240}, function(){
+    const t = Math.random() * Math.PI * 2;
+    const rs = 0.88 + Math.random() * 0.25;
+    return {
+      bx: 16 * Math.pow(Math.sin(t), 3) * rs,
+      by: -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * rs,
+      z: (Math.random() - 0.5) * 90,
+      sz: Math.random() * 2.4 + 1.1,
+      ph: Math.random() * 6.28,
+      pk: Math.random() < 0.45
+    };
+  });
+
+  const spX = Math.max(W * 0.78, 350);
+  const spY = Math.max(H * 0.74, 540);
+  const cloudItems = PHRASES.concat(PHRASES).map(function(p, i){
+    return {
+      txt: p.t,
+      sp: p.s,
+      x: ((i % 6 + 0.5) / 6 - 0.5) * spX * 1.9 + (Math.random() - 0.5) * 58,
+      y: ((Math.floor(i / 6) + 0.5) / 11 - 0.5) * spY * 1.9 + (Math.random() - 0.5) * 44,
+      z: (Math.random() - 0.5) * 700
+    };
+  });
+
+  /* ========== 暗藏心意提示與粒子爆發 ========== */
+  let wishIdx = 0, wishTimer = null;
+  function showWish(){
+    popEl.textContent = WISHES[wishIdx % WISHES.length];
+    wishIdx++;
+    popEl.classList.add("on");
+    clearTimeout(wishTimer);
+    wishTimer = setTimeout(function(){ popEl.classList.remove("on"); }, 3200);
+  }
+
+  function spawnFirework(x, y, pal){
+    const count = 48;
+    for(let i = 0; i < count; i++){
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.14;
+      const sp = 1.4 + Math.random() * 3.6;
+      fireworks.push({
+        x: x, y: y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        c: pal[Math.floor(Math.random() * pal.length)],
+        al: 1,
+        dc: 0.013 + Math.random() * 0.014,
+        tr: []
+      });
+    }
+    sparks.push({x: x, y: y, vx: 0, vy: 0, sz: 18, c: "#fff5d6", al: 0.85, dc: 0.08, ht: false, gl: GLOW.gold});
+  }
+
+  function spawnBurst(x, y, cnt, isClick){
+    const cols = ["#ffffff","#ffcad4","#a1c4fd","#e0c3fc","#fff3b0","#ff8fa3"];
+    for(let i = 0; i < cnt; i++){
+      const a = Math.random() * Math.PI * 2;
+      const sp = isClick ? (1.4 + Math.random() * 5.6) : (0.4 + Math.random() * 2.1);
+      sparks.push({
+        x: x, y: y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        sz: isClick ? (1.8 + Math.random() * 3.8) : (1.0 + Math.random() * 2.3),
+        c: cols[Math.floor(Math.random() * cols.length)],
+        al: 1,
+        dc: isClick ? (0.011 + Math.random() * 0.016) : (0.02 + Math.random() * 0.026),
+        ht: isClick && Math.random() < 0.48,
+        gl: null
+      });
+    }
+  }
+
+  function drawHeartShape(x, y, sz){
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(0, sz * 0.3);
+    ctx.bezierCurveTo(-sz, -sz * 0.5, -sz * 1.8, sz * 0.4, 0, sz * 1.5);
+    ctx.bezierCurveTo(sz * 1.8, sz * 0.4, sz, -sz * 0.5, 0, sz * 0.3);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* ========== 時空穿梭水鎮元素 ========== */
+  function drawMoon(mx, my, mr, alpha){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const g = ctx.createRadialGradient(mx, my, mr * 0.15, mx, my, mr * 2.9);
+    g.addColorStop(0, "rgba(255,252,232,.95)");
+    g.addColorStop(0.28, "rgba(235,232,255,.42)");
+    g.addColorStop(0.65, "rgba(130,150,255,.12)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(mx, my, mr * 2.9, 0, Math.PI * 2); ctx.fill();
+
+    const mg = ctx.createRadialGradient(mx - mr * 0.25, my - mr * 0.2, mr * 0.1, mx, my, mr);
+    mg.addColorStop(0, "#fffdf5");
+    mg.addColorStop(0.7, "#e8ecff");
+    mg.addColorStop(1, "rgba(195,210,255,.88)");
+    ctx.fillStyle = mg;
+    ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+
+    ctx.strokeStyle = "rgba(255,252,240,.58)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(mx, my, mr * 1.13, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawCanal(cx, hy, k){
+    const wg = ctx.createLinearGradient(0, hy, 0, H);
+    wg.addColorStop(0, "rgba(18,26,68,.58)");
+    wg.addColorStop(0.45, "rgba(14,18,52,.82)");
+    wg.addColorStop(1, "rgba(8,10,28,.96)");
+    ctx.fillStyle = wg;
+    ctx.fillRect(0, hy, W, H - hy);
+
+    for(let i = 0; i < canalLights.length; i++){
+      const p = canalLights[i];
+      p.z -= 16 * k;
+      if(p.z < 35){
+        p.z = 1120;
+        p.u = (Math.random() - 0.5) * 2.2;
+      }
+      const ps = 240 / p.z;
+      const sx = cx + p.u * W * 0.62 * ps;
+      const sy = hy + (H - hy) * Math.pow(ps, 0.96) * 0.92;
+      if(sy < hy || sy > H + 10) continue;
+      ctx.fillStyle = p.c;
+      ctx.globalAlpha = Math.min(0.88, ps * 0.72) * (0.55 + 0.45 * Math.sin(timeSec * 5 + p.ph));
+      const rw = Math.max(1.8, p.sz * ps * 2.8);
+      const rh = Math.max(1.0, p.sz * ps * 0.65);
+      ctx.fillRect(sx - rw * 0.5, sy, rw, rh);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.lineWidth = 1.6;
+    const sides = [-1, 1];
+    for(let i = 0; i < sides.length; i++){
+      const side = sides[i];
+      ctx.strokeStyle = "rgba(255,208,120,.58)";
+      ctx.beginPath(); ctx.moveTo(cx + side * W * 0.08, hy + 8); ctx.lineTo(cx + side * W * 0.62, H * 0.98); ctx.stroke();
+      ctx.strokeStyle = "rgba(95,180,255,.38)";
+      ctx.beginPath(); ctx.moveTo(cx + side * W * 0.08, hy + 16); ctx.lineTo(cx + side * W * 0.66, H * 1.02); ctx.stroke();
+    }
+  }
+
+  function drawPagoda(pg, cx, hy, k, globalA){
+    pg.z -= 15.5 * k;
+    if(pg.z < 52) pg.z += 1310;
+    const ps = Math.min(4.0, 260 / Math.max(45, pg.z));
+    const bx = cx + pg.side * (W * 0.47 * ps);
+    const by = hy + 38 * ps;
+    const w = 96 * ps * pg.wMul;
+    const tierH = 52 * ps;
+    const totalH = tierH * pg.floors;
+
+    const fade = Math.min(1, (1320 - pg.z) / 280) * Math.min(1, (pg.z - 52) / 55);
+    ctx.save();
+    ctx.globalAlpha = globalA * Math.max(0, fade);
+
+    const bodyX = pg.side < 0 ? bx - w * 1.05 : bx + w * 0.05;
+    ctx.fillStyle = "rgba(12,14,34,.82)";
+    ctx.fillRect(bodyX, by - totalH, w, totalH);
+
+    const cols = 4, rows = Math.max(2, pg.floors * 2);
+    ctx.fillStyle = "rgba(255,198,95,.72)";
+    for(let r = 0; r < rows; r++){
+      for(let c = 0; c < cols; c++){
+        if((r + c + pg.floors) % 3 === 0) continue;
+        const wx = bodyX + w * ((c + 0.5) / cols) - 2.2 * ps;
+        const wy = by - totalH + totalH * ((r + 0.5) / rows) - 2.5 * ps;
+        ctx.fillRect(wx, wy, 4.4 * ps, 5.2 * ps);
+      }
+    }
+
+    for(let f = 0; f < pg.floors; f++){
+      const fy = by - f * tierH - tierH * 0.16;
+      const rw = w * (1.16 - f * 0.1);
+      const ex = pg.side < 0 ? bx + w * 0.14 : bx - w * 0.14;
+      const farX = pg.side < 0 ? ex - rw : ex + rw;
+
+      ctx.beginPath();
+      ctx.moveTo(farX, fy - 12 * ps);
+      ctx.quadraticCurveTo((farX + ex) * 0.5, fy + 6 * ps, ex, fy - 14 * ps);
+      ctx.lineTo(ex - pg.side * rw * 0.18, fy - 28 * ps);
+      ctx.quadraticCurveTo((farX + ex) * 0.5, fy - 10 * ps, farX, fy - 12 * ps);
+      ctx.fillStyle = "rgba(18,52,102,.88)";
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(farX, fy - 12 * ps);
+      ctx.quadraticCurveTo((farX + ex) * 0.5, fy + 8 * ps, ex, fy - 14 * ps);
+      ctx.strokeStyle = "rgba(255,214,120,.92)";
+      ctx.lineWidth = Math.max(1.2, 2.1 * ps);
+      ctx.stroke();
+
+      if(pg.lan && ps > 0.28){
+        const swing = Math.sin(timeSec * 2.8 + pg.ph + f) * 3 * ps;
+        const lx = ex - pg.side * rw * 0.24 + swing;
+        const ly = fy + 2 * ps;
+        const lr = 10 * ps;
+        ctx.drawImage(GLOW.red, lx - lr * 1.4, ly - lr * 1.4, lr * 2.8, lr * 2.8);
+        ctx.fillStyle = "#ff4d5a";
+        ctx.beginPath(); ctx.ellipse(lx, ly, 4.8 * ps, 6.2 * ps, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    const refX = pg.side < 0 ? bx - w * 0.12 : bx + w * 0.12;
+    const refH = 42 * ps;
+    const rg = ctx.createLinearGradient(refX, by, refX, by + refH);
+    rg.addColorStop(0, "rgba(255,195,95,.55)");
+    rg.addColorStop(1, "rgba(255,120,60,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(refX - 2.5 * ps, by, 5 * ps, refH);
+    ctx.restore();
+  }
+
+  function drawBridge(cx, hy, progress, alpha){
+    const dist = Math.max(62, 680 - progress * 580);
+    const bp = Math.min(3.5, 250 / dist);
+    const ar = Math.min(W * 0.44, 340) * bp;
+    const ay = hy + 18 * bp;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = "lighter";
+
+    for(let r = 0; r < 5; r++){
+      ctx.beginPath();
+      ctx.arc(cx, ay, ar * (1 - r * 0.055), Math.PI, 0);
+      ctx.strokeStyle = r % 2 === 0 ? "rgba(255,218,125,.88)" : "rgba(120,210,255,.68)";
+      ctx.lineWidth = Math.max(1.4, (3.6 - r * 0.45) * bp);
+      ctx.stroke();
+    }
+
+    ctx.globalAlpha = alpha * 0.48;
+    for(let r = 0; r < 3; r++){
+      ctx.beginPath();
+      ctx.arc(cx, ay, ar * (1 - r * 0.065), 0, Math.PI);
+      ctx.strokeStyle = r % 2 === 0 ? "rgba(255,205,115,.65)" : "rgba(110,195,255,.5)";
+      ctx.lineWidth = Math.max(1.2, 2.2 * bp);
+      ctx.stroke();
+    }
+
+    ctx.globalAlpha = alpha * 0.92;
+    const lampN = 22;
+    for(let i = 0; i <= lampN; i++){
+      const ang = Math.PI + (i / lampN) * Math.PI;
+      const lx = cx + Math.cos(ang) * ar * 1.1;
+      const ly = ay + Math.sin(ang) * ar * 1.02;
+      const sz = Math.max(5, 11 * bp);
+      ctx.drawImage(GLOW.gold, lx - sz, ly - sz, sz * 2, sz * 2);
+    }
+    ctx.restore();
+  }
+
+  function drawGoldenRain(alpha, k){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = "lighter";
+    for(let i = 0; i < goldenRain.length; i++){
+      const r = goldenRain[i];
+      r.y += r.sp * k * 0.016;
+      if(r.y > 1.2) r.y = -r.len - Math.random() * 0.3;
+      const rx = r.x * W + Math.sin(timeSec * 1.2 + r.ph) * 14;
+      const y1 = r.y * H;
+      const y2 = (r.y + r.len) * H;
+      const gr = ctx.createLinearGradient(rx, y1, rx, y2);
+      gr.addColorStop(0, "rgba(255,220,120,0)");
+      gr.addColorStop(0.7, "rgba(255,210,115," + r.a + ")");
+      gr.addColorStop(1, "rgba(255,248,215,.95)");
+      ctx.strokeStyle = gr;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(rx, y1); ctx.lineTo(rx, y2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawKoi(kx, ky, sc, ang, t, alpha){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(kx, ky);
+    ctx.rotate(ang);
+    ctx.scale(sc, sc);
+    ctx.globalCompositeOperation = "lighter";
+
+    for(let s = 0; s < 20; s++){
+      const sp = (s - 9.5) * 2.1;
+      const w1 = Math.sin(t * 7.2 + s * 0.45) * 16;
+      const w2 = Math.cos(t * 5.2 + s * 0.38) * 26;
+      ctx.beginPath();
+      ctx.moveTo(-16, sp * 0.25);
+      ctx.bezierCurveTo(-56, sp + w1, -98, sp * 1.4 + w2, -148 - Math.abs(sp) * 1.8, sp * 1.15 - w1 * 0.9);
+      ctx.strokeStyle = s % 3 === 0 ? "rgba(255,120,88,.72)" : "rgba(255,226,135,.78)";
+      ctx.lineWidth = s % 4 === 0 ? 1.8 : 1.15;
+      ctx.stroke();
+    }
+
+    const sides = [-1, 1];
+    for(let i = 0; i < sides.length; i++){
+      const side = sides[i];
+      const fl = Math.sin(t * 6.5) * 6;
+      ctx.beginPath();
+      ctx.moveTo(10, side * 9);
+      ctx.quadraticCurveTo(-8, side * (30 + fl), -34, side * (22 + fl * 0.6));
+      ctx.strokeStyle = "rgba(255,205,135,.72)";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    ctx.drawImage(GLOW.gold, -56, -40, 124, 80);
+    const bg = ctx.createRadialGradient(12, 0, 2, 0, 0, 38);
+    bg.addColorStop(0, "rgba(255,253,230,.98)");
+    bg.addColorStop(0.45, "rgba(255,186,88,.9)");
+    bg.addColorStop(1, "rgba(255,95,55,0)");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.ellipse(5, 0, 34, 14, 0, 0, Math.PI * 2); ctx.fill();
+
+    for(let p = 0; p < 36; p++){
+      const px = -22 + ((p * 19) % 48);
+      const py = Math.sin(p * 2.1 + t * 2) * 10 * (1 - Math.abs(px) / 36);
+      ctx.fillStyle = p % 2 === 0 ? "#fffbe6" : "#ff9b60";
+      ctx.fillRect(px, py, 2.0, 2.0);
+    }
+    ctx.restore();
+  }
+
+  function drawWhale(wx, wy, sc, tilt, t, alpha){
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(wx, wy);
+    ctx.rotate(tilt);
+    ctx.scale(sc, sc);
+    ctx.globalCompositeOperation = "lighter";
+
+    ctx.drawImage(GLOW.blue, -155, -80, 310, 160);
+    ctx.beginPath();
+    ctx.moveTo(-110, 5);
+    ctx.bezierCurveTo(-75, -34, 15, -36, 75, -8);
+    ctx.quadraticCurveTo(106, 6, 130, -18);
+    ctx.quadraticCurveTo(114, 8, 126, 26);
+    ctx.quadraticCurveTo(96, 12, 68, 14);
+    ctx.bezierCurveTo(15, 34, -68, 28, -110, 5);
+    ctx.closePath();
+
+    const bf = ctx.createLinearGradient(-110, -25, 110, 25);
+    bf.addColorStop(0, "rgba(175,245,255,.82)");
+    bf.addColorStop(0.5, "rgba(75,168,248,.68)");
+    bf.addColorStop(1, "rgba(130,238,255,.78)");
+    ctx.fillStyle = bf;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(220,252,255,.94)";
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    for(let l = 0; l < 5; l++){
+      ctx.beginPath();
+      ctx.moveTo(-88 + l * 4, 8 + l * 3.1);
+      ctx.quadraticCurveTo(-25, 22 + l * 2.5, 35, 14 + l * 1.5);
+      ctx.strokeStyle = "rgba(200,248,255,.62)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(-32, 12);
+    ctx.quadraticCurveTo(-18, 48, 18, 54);
+    ctx.quadraticCurveTo(4, 28, -10, 14);
+    ctx.fillStyle = "rgba(135,232,255,.75)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(230,252,255,.92)";
+    ctx.stroke();
+
+    for(let i = 0; i < 60; i++){
+      ctx.fillStyle = i % 4 === 0 ? "#ffd166" : "#e0fbfc";
+      ctx.fillRect(-94 + (i * 3.3) % 192, Math.sin(i * 1.9 + t * 3) * 14, 2, 2);
+    }
+
+    for(let r = 0; r < 16; r++){
+      const rx = 74 + r * 3.2;
+      const dl = 28 + Math.sin(t * 5 + r) * 14;
+      const rg = ctx.createLinearGradient(rx, 10, rx, 10 + dl);
+      rg.addColorStop(0, "rgba(195,248,255,.82)");
+      rg.addColorStop(1, "rgba(195,248,255,0)");
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(rx, 10); ctx.lineTo(rx, 10 + dl); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /* ========== 場景切換 ========== */
+  function startWarp(){
+    mode = "warp";
+    warpStart = (window.performance && performance.now) ? performance.now() : Date.now();
+    lastDigit = 3;
+    fwCooldown = 0;
+    flashAlpha = 0.25;
+    fireworks.length = 0;
+    koiTrail.length = 0;
+    btnsEl.style.display = "flex";
+    stageEl.classList.remove("on");
+    hintEl.classList.remove("on");
+    capEl.textContent = CAPTIONS[3];
+    capEl.classList.add("on");
+    setDigit(3, true);
+    spawnBurst(W * 0.5, H * 0.5, 55, true);
+    playChime(523.25, 0.05);
+  }
+  startWarpRef = startWarp;
+
+  /* ========== 主畫面旋轉與點擊（只喺 main 模式觸發） ========== */
+  let rotX = 0.0005, rotY = 0.0014, heartSpin = 0;
+  let isDragging = false, hasMoved = false, lastX = 0, lastY = 0;
+
+  function startDrag(x, y, target){
+    if(mode !== "main") return;
+    if(target && target.closest && target.closest(".btn, #env")) return;
+    isDragging = true; hasMoved = false; lastX = x; lastY = y;
+  }
+  function moveDrag(x, y){
+    if(!isDragging || mode !== "main") return;
+    const dx = x - lastX, dy = y - lastY;
+    if(Math.abs(dx) > 2 || Math.abs(dy) > 2){
+      hasMoved = true;
+      if(Math.random() < 0.7) spawnBurst(x, y, 2, false);
+    }
+    rotY = dx * 0.0038;
+    rotX = -dy * 0.0038;
+    heartSpin += dx * 0.008;
+    lastX = x; lastY = y;
+  }
+  function endDrag(x, y){
+    if(isDragging && !hasMoved && mode === "main"){
+      spawnBurst(x, y, 34, true);
+      showWish();
+      if(musicOn) playChime(1046.5, 0.032);
+    }
+    isDragging = false;
+  }
+
+  cv.addEventListener("touchstart", function(e){
+    if(e.touches.length) startDrag(e.touches[0].clientX, e.touches[0].clientY, e.target);
+  }, {passive: true});
+  cv.addEventListener("touchmove", function(e){
+    if(e.touches.length) moveDrag(e.touches[0].clientX, e.touches[0].clientY);
+  }, {passive: true});
+  cv.addEventListener("touchend", function(e){
+    if(e.changedTouches.length) endDrag(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+  });
+  cv.addEventListener("mousedown", function(e){ startDrag(e.clientX, e.clientY, e.target); });
+  window.addEventListener("mousemove", function(e){ moveDrag(e.clientX, e.clientY); });
+  window.addEventListener("mouseup", function(e){ endDrag(e.clientX, e.clientY); });
+
+  setInterval(function(){
+    if(mode === "main" && Math.random() < 0.85){
+      shootingStars.push({
+        x: Math.random() * W * 1.25,
+        y: Math.random() * H * 0.42,
+        len: 75 + Math.random() * 130,
+        sp: 6.5 + Math.random() * 8,
+        al: 1
+      });
+    }
+  }, 1900);
+
+  /* ========== 渲染函式 ========== */
+  function renderStars(alpha){
+    for(let i = 0; i < bgStars.length; i++){
+      const s = bgStars[i];
+      const tw = 0.38 + 0.62 * Math.abs(Math.sin(timeSec * s.sp + s.ph));
+      ctx.globalAlpha = alpha * tw;
+      ctx.fillStyle = i % 5 === 0 ? "#ffe5b4" : (i % 3 === 0 ? "#d6e6ff" : "#ffffff");
+      ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function renderEnv(cx, cy){
+    renderStars(0.95);
+    for(let i = 0; i < 60; i++){
+      const p = canalLights[i];
+      const x = cx + Math.cos(timeSec * 0.24 + i * 0.7) * W * 0.42 * (0.4 + Math.abs(p.u) * 0.5);
+      const y = cy + Math.sin(timeSec * 0.22 + i * 0.5) * H * 0.38;
+      const sz = 5 + p.sz * 2.8;
+      ctx.globalAlpha = 0.35 + 0.4 * Math.sin(timeSec * 2.2 + i);
+      ctx.drawImage(i % 2 ? GLOW.pink : GLOW.gold, x - sz, y - sz, sz * 2, sz * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function renderWarp(now, cx, cy, k){
+    const el = (now - warpStart) / 1000;
+    const hy = cy - 10;
+
+    if(el < 2.4){
+      if(lastDigit !== 3){ lastDigit = 3; setDigit(3, true); capEl.textContent = CAPTIONS[3]; playChime(523.25, 0.05); }
+    } else if(el < 4.8){
+      if(lastDigit !== 2){ lastDigit = 2; setDigit(2, true); capEl.textContent = CAPTIONS[2]; playChime(659.25, 0.05); }
+    } else if(el < WARP_DURATION){
+      if(lastDigit !== 1){ lastDigit = 1; setDigit(1, true); capEl.textContent = CAPTIONS[1]; playChime(783.99, 0.055); }
+    } else {
+      mode = "main";
+      capEl.classList.remove("on");
+      stageEl.classList.add("on");
+      hintEl.classList.add("on");
+      flashAlpha = 0.42;
+      spawnBurst(cx, cy - 50, 80, true);
+      playChime(1046.5, 0.06);
+      return;
+    }
+
+    renderStars(0.75);
+    const mx = cx - W * 0.2 + el * 6;
+    const my = hy - Math.min(H * 0.25, 165);
+    drawMoon(mx, my, Math.min(W, H) * 0.088, Math.min(1, el * 1.4));
+    drawCanal(cx, hy, k);
+
+    if(el < 5.05){
+      const townAlpha = el > 4.2 ? Math.max(0, 1 - (el - 4.2) / 0.85) : Math.min(1, el * 1.8);
+      for(let i = 0; i < pagodas.length; i++){
+        drawPagoda(pagodas[i], cx, hy, k, townAlpha);
+      }
+      if(el > 1.2){
+        const bp = Math.min(1, (el - 1.2) / 3.5);
+        const ba = el > 4.35 ? Math.max(0, 1 - (el - 4.35) / 0.7) : Math.min(1, (el - 1.2) / 0.8);
+        drawBridge(cx, hy, bp, ba);
+      }
+      const kx = cx + Math.sin(el * 2.55) * W * 0.2;
+      const ky = hy + 26 + Math.cos(el * 2.1) * 28 - Math.max(0, el - 2.6) * 14;
+      const kScale = (0.68 + Math.min(0.45, el * 0.14)) * (Math.min(W, H) / 420);
+      const kAng = Math.cos(el * 2.55) * 0.28;
+      if(frameCount % 2 === 0){
+        koiTrail.push({x: kx, y: ky, al: 0.9, sz: 6 + Math.random() * 6});
+      }
+      drawKoi(kx, ky, kScale, kAng, el, townAlpha);
+    }
+
+    for(let i = koiTrail.length - 1; i >= 0; i--){
+      const tr = koiTrail[i];
+      tr.y += 0.4 * k;
+      tr.al -= 0.025 * k;
+      if(tr.al <= 0){ koiTrail.splice(i, 1); continue; }
+      ctx.globalAlpha = tr.al;
+      ctx.drawImage(GLOW.gold, tr.x - tr.sz, tr.y - tr.sz, tr.sz * 2, tr.sz * 2);
+    }
+    ctx.globalAlpha = 1;
+
+    if(el > 1.0){
+      fwCooldown -= k;
+      if(fwCooldown <= 0){
+        fwCooldown = el > 3.6 ? 20 : 32;
+        const pals = [
+          ["#ffd166","#fff3b0","#ff9f1c"],
+          ["#ff758f","#ffcad4","#ff4d6d"],
+          ["#c77dff","#e0aaff","#72efdd"]
+        ];
+        spawnFirework(
+          cx + (Math.random() - 0.5) * W * 0.78,
+          hy - 45 - Math.random() * Math.min(H * 0.28, 170),
+          pals[Math.floor(Math.random() * pals.length)]
+        );
+      }
+    }
+
+    if(el > 1.9 && el < 5.6){
+      const ga = el > 4.6 ? Math.max(0, 1 - (el - 4.6) / 1.0) : Math.min(0.85, (el - 1.9) / 0.8);
+      drawGoldenRain(ga, k);
+    }
+
+    if(el > 4.55 && el < 4.72) flashAlpha = Math.max(flashAlpha, 0.55);
+
+    if(el >= 4.2){
+      const wp = Math.min(1, (el - 4.2) / 2.95);
+      const wa = Math.min(1, (el - 4.2) / 0.55);
+      const wx = cx - W * 0.32 + wp * W * 0.64;
+      const wy = hy + 36 - Math.sin(wp * Math.PI) * Math.min(H * 0.22, 145);
+      drawWhale(wx, wy, (0.8 + wp * 0.3) * (Math.min(W, H) / 410), -0.36 + wp * 0.58, el, wa);
+    }
+
+    ctx.globalCompositeOperation = "lighter";
+    for(let i = fireworks.length - 1; i >= 0; i--){
+      const f = fireworks[i];
+      f.tr.push({x: f.x, y: f.y});
+      if(f.tr.length > 6) f.tr.shift();
+      f.x += f.vx * k; f.y += f.vy * k; f.vy += 0.032 * k; f.al -= f.dc * k;
+      if(f.al <= 0){ fireworks.splice(i, 1); continue; }
+      ctx.beginPath();
+      for(let j = 0; j < f.tr.length; j++){
+        if(j === 0) ctx.moveTo(f.tr[j].x, f.tr[j].y);
+        else ctx.lineTo(f.tr[j].x, f.tr[j].y);
+      }
+      ctx.strokeStyle = f.c; ctx.globalAlpha = f.al; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+
+    const dyBase = cy - 48;
+    const digitGlow = el < 2.4 ? GLOW.gold : (el < 4.8 ? GLOW.pink : GLOW.mint);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.42;
+    ctx.drawImage(digitGlow, cx - 125, dyBase - 125, 250, 250);
+    const lerpF = 1 - Math.pow(1 - 0.14, k);
+    for(let i = 0; i < cParticles.length; i++){
+      const p = cParticles[i];
+      p.x += (p.tx - p.x) * lerpF;
+      p.y += (p.ty - p.y) * lerpF;
+      const pulse = 0.72 + 0.28 * Math.sin(timeSec * 6 + p.ph);
+      const r = p.sz * 2.7 * pulse;
+      ctx.globalAlpha = 0.92;
+      ctx.drawImage(p.gl, cx + p.x - r, dyBase + p.y - r, r * 2, r * 2);
+    }
+    ctx.restore();
+  }
+
+  function renderMain(cx, cy, k){
+    ctx.font = "11px sans-serif";
+    ctx.textAlign = "center";
+    for(let i = 0; i < rainDrops.length; i++){
+      const d = rainDrops[i];
+      d.y += d.sp * k;
+      if(d.y - d.len * 15 > H) d.y = Math.random() * -140;
+      for(let j = 0; j < d.len; j++){
+        const ry = d.y - j * 15;
+        if(ry < -20 || ry > H + 20) continue;
+        const rt = 1 - j / d.len;
+        const sym = SYMS[(i * 3 + j + Math.floor(timeSec * 5)) % SYMS.length];
+        ctx.fillStyle = (j === 0 && d.br)
+          ? "rgba(255,250,255,.7)"
+          : "rgba(255,195,215," + (rt * 0.3) + ")";
+        ctx.fillText(sym, d.x, ry);
+      }
+    }
+
+    if(!isDragging){
+      const damp = Math.pow(0.96, k);
+      rotX *= damp; rotY *= damp;
+      if(Math.abs(rotX) < 0.0004) rotX = 0.0004;
+      if(Math.abs(rotY) < 0.0012) rotY = 0.0012;
+    }
+    const cosY = Math.cos(rotY * k), sinY = Math.sin(rotY * k);
+    const cosX = Math.cos(rotX * k), sinX = Math.sin(rotX * k);
+    cloudItems.sort(function(a, b){ return b.z - a.z; });
+    ctx.textBaseline = "middle";
+    for(let i = 0; i < cloudItems.length; i++){
+      const it = cloudItems[i];
+      const x1 = it.x * cosY - it.z * sinY;
+      const z1 = it.z * cosY + it.x * sinY;
+      const y2 = it.y * cosX - z1 * sinX;
+      const z2 = z1 * cosX + it.y * sinX;
+      it.x = x1; it.y = y2; it.z = z2;
+      const sc = 580 / (580 + it.z + 360);
+      if(sc <= 0 || sc > 2.5) continue;
+      ctx.font = (it.sp ? "600 " : "400 ") + Math.max(10, Math.round(14 * sc)) + 'px "PingFang HK",sans-serif';
+      const al = Math.max(0.28, Math.min(0.84, sc * 0.8));
+      ctx.fillStyle = it.sp ? "rgba(255,215,232," + al + ")" : "rgba(225,238,255," + (al * 0.85) + ")";
+      ctx.fillText(it.txt, it.x * sc + cx, it.y * sc + cy);
+    }
+
+    heartSpin += 0.012 * k;
+    const rect = coreEl.getBoundingClientRect();
+    const hcy = rect.height > 0 ? (rect.top + rect.height * 0.5) : (cy - 112);
+    const hs = (Math.min(W, H) / 34) * (1 + 0.03 * Math.sin(timeSec * 2.8));
+    const tipY = hcy + 17 * (hs / 16);
+
+    const bg = ctx.createRadialGradient(cx, tipY + 6, 2, cx, tipY + 6, 130);
+    bg.addColorStop(0, "rgba(255,255,255,.82)");
+    bg.addColorStop(0.28, "rgba(185,225,255,.32)");
+    bg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.ellipse(cx, tipY + 6, 136, 28, 0, 0, Math.PI * 2); ctx.fill();
+
+    for(let i = 0; i < heartStrands.length; i++){
+      const st = heartStrands[i];
+      st.ph += st.sp * k;
+      const dp = Math.cos(st.t + heartSpin);
+      const wv = 1 + Math.sin(st.ph) * st.amp;
+      const rx = 16 * Math.pow(Math.sin(st.t), 3) * wv;
+      const ry = -(13 * Math.cos(st.t) - 5 * Math.cos(2 * st.t) - 2 * Math.cos(3 * st.t) - Math.cos(4 * st.t)) * wv;
+      const dir = rx >= 0 ? 1 : -1;
+      const la = 0.16 + (dp + 1) * 0.18;
+      ctx.beginPath();
+      ctx.moveTo(cx, hcy - 5 * (hs / 16));
+      ctx.quadraticCurveTo(cx + rx * (hs / 16) * 1.28, hcy + ry * (hs / 16) * 0.92, cx, tipY);
+      ctx.quadraticCurveTo(cx + dir * 45, tipY + 14, cx + dir * (112 + Math.abs(rx) * 4), tipY + 4 + Math.sin(st.ph) * 8);
+      ctx.strokeStyle = st.sil ? "rgba(220,240,255," + la + ")" : "rgba(255,205,225," + la + ")";
+      ctx.lineWidth = dp > 0 ? 1.25 : 0.75;
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const cs = Math.cos(heartSpin * 0.8), sn = Math.sin(heartSpin * 0.8);
+    for(let i = 0; i < heartDust.length; i++){
+      const d = heartDust[i];
+      d.ph += 0.04 * k;
+      const rx = d.bx * cs - d.z * 0.12 * sn;
+      const rz = d.z * cs + d.bx * sn;
+      const ps = 320 / (320 + rz);
+      const al = (0.45 + 0.45 * Math.sin(d.ph)) * Math.min(1, ps);
+      const r = d.sz * ps * 2.3;
+      ctx.globalAlpha = al;
+      ctx.drawImage(d.pk ? GLOW.pink : GLOW.blue, cx + rx * (hs / 16) * ps - r, hcy + d.by * (hs / 16) * ps - r, r * 2, r * 2);
+    }
+    ctx.restore();
+
+    for(let i = shootingStars.length - 1; i >= 0; i--){
+      const s = shootingStars[i];
+      s.x -= s.sp * 0.7 * k; s.y += s.sp * 0.7 * k; s.al -= 0.012 * k;
+      if(s.al <= 0 || s.x < -150 || s.y > H + 150){ shootingStars.splice(i, 1); continue; }
+      const tx = s.x + s.len * 0.7, ty = s.y - s.len * 0.7;
+      const g = ctx.createLinearGradient(s.x, s.y, tx, ty);
+      g.addColorStop(0, "rgba(255,250,240," + s.al + ")");
+      g.addColorStop(1, "rgba(255,250,240,0)");
+      ctx.strokeStyle = g; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(tx, ty); ctx.stroke();
+    }
+  }
+
+  function renderSparks(k){
+    for(let i = sparks.length - 1; i >= 0; i--){
+      const p = sparks[i];
+      p.x += p.vx * k; p.y += p.vy * k; p.vy += 0.03 * k; p.al -= p.dc * k;
+      if(p.al <= 0){ sparks.splice(i, 1); continue; }
+      ctx.globalAlpha = p.al;
+      if(p.gl){
+        ctx.drawImage(p.gl, p.x - p.sz, p.y - p.sz, p.sz * 2, p.sz * 2);
+      } else if(p.ht){
+        ctx.fillStyle = p.c;
+        drawHeartShape(p.x, p.y, p.sz);
+      } else {
+        ctx.fillStyle = p.c;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.sz, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ========== 主迴圈 ========== */
+  function loop(now){
+    const cur = (typeof now === "number") ? now : Date.now();
+    const dt = Math.min((cur - lastNow) / 1000, 0.05);
+    lastNow = cur;
+    timeSec += dt > 0 ? dt : 0.016;
+    frameCount++;
+    const k = (dt > 0 ? dt : 0.016) * 60;
+
+    ctx.clearRect(0, 0, W, H);
+    const cx = W * 0.5, cy = H * 0.5;
+
+    if(mode === "env") renderEnv(cx, cy);
+    else if(mode === "warp") renderWarp(cur, cx, cy, k);
+    else renderMain(cx, cy, k);
+
+    renderSparks(k);
+
+    if(flashAlpha > 0.01){
+      ctx.fillStyle = "rgba(255,248,230," + flashAlpha + ")";
+      ctx.fillRect(0, 0, W, H);
+      flashAlpha *= Math.pow(0.84, k);
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
